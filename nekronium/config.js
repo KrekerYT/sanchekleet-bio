@@ -18,15 +18,15 @@ const NEKRONIUM_DEFAULT_CONFIG = {
       name: "Nekronium SIF",
       game: "Sky In Flames",
       status: "Undetected",
-      lastUpdated: "Сегодня",
+      lastUpdated: "09.12.2026",
       features: [
         "Visuals: Box ESP, Icon ESP, WallHack",
         "Обход сигнатурных проверок и античитов"
       ],
       tiers: [
-        { key: "7", label: "7 дней", price: 399, oldPrice: 499, hasDiscount: false, days: 7 },
-        { key: "30", label: "30 дней", price: 890, oldPrice: 1190, hasDiscount: false, days: 30 },
-        { key: "lifetime", label: "Навсегда (Lifetime)", price: 1490, oldPrice: 1990, hasDiscount: true, days: 36500 }
+        { key: "7", label: "7 дней", price: 499, oldPrice: 599, hasDiscount: true, days: 7 },
+        { key: "30", label: "30 дней", price: 990, oldPrice: 1290, hasDiscount: true, days: 30 },
+        { key: "lifetime", label: "Навсегда (Lifetime)", price: 1990, oldPrice: 2490, hasDiscount: true, days: 36500 }
       ]
     },
     {
