@@ -8,6 +8,7 @@
   }
 
   const WORKER_API_URL = "https://imeis.easyhubapi.workers.dev";
+  const ADMIN_ID = 8768049024;
   const STORAGE_KEY = "seller_imei_shop_state_v3";
   const defaultState = {
     balance: 0,
@@ -558,8 +559,102 @@
     );
   });
 
+  async function syncUserFromServer() {
+    const userId = tg?.initDataUnsafe?.user?.id;
+    if (!userId) return;
+    if (Number(userId) === ADMIN_ID) {
+      document.getElementById("btnAdminOpen")?.classList.remove("hidden");
+    }
+    try {
+      const res = await fetch(`${WORKER_API_URL}/api/user`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId })
+      });
+      const data = await res.json();
+      if (data.ok && data.user) {
+        state.balance = data.user.balance ?? state.balance;
+        state.ordersCount = data.user.orders ?? state.ordersCount;
+        state.boughtCount = data.user.bought ?? state.boughtCount;
+        state.totalSpent = data.user.spent ?? state.totalSpent;
+        saveState();
+        renderProfileAndPurchases();
+      }
+      if (data.isAdmin) {
+        document.getElementById("btnAdminOpen")?.classList.remove("hidden");
+      }
+    } catch {
+      // ignore offline sync error
+    }
+  }
+
+  document.getElementById("btnAdminOpen")?.addEventListener("click", async () => {
+    const adminId = tg?.initDataUnsafe?.user?.id || ADMIN_ID;
+    let statsText = "Загрузка...";
+    try {
+      const st = await fetch(`${WORKER_API_URL}/api/admin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adminId, action: "stats" })
+      });
+      const stData = await st.json();
+      if (stData.ok) {
+        statsText = `Юзеров: <strong>${stData.totalUsers}</strong><br/>Последние ID: <code>${stData.recentIds.join(", ") || "—"}</code>`;
+      }
+    } catch {
+      statsText = "Не удалось загрузить статистику";
+    }
+
+    openModal(
+      "⚙️ Админ-панель (@renat785)",
+      `
+        <div style="font-size:12px;color:#94a3b8;">${statsText}</div>
+        <input type="number" id="admTargetId" class="modal-input" placeholder="Telegram ID юзера" value="${adminId}" />
+        <input type="number" id="admAmount" class="modal-input" placeholder="Сумма ($)" value="100" />
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="modal-btn" id="admSetBal">Задать баланс</button>
+          <button class="modal-btn" id="admAddBal" style="background:#22c55e;color:#052e16;">+ Добавить</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="modal-btn" id="admSubBal" style="background:#ef4444;color:#fff;">- Списать</button>
+          <button class="modal-btn" id="admCheckUser" style="background:#1c1e26;color:#fff;border:1px solid rgba(255,255,255,0.14);">Инфо юзера</button>
+        </div>
+        <div id="admResult" style="font-size:12.5px;color:#cbd5e1;"></div>
+      `,
+      () => {
+        const callAdm = async (action, sign = 1) => {
+          const targetId = Number(document.getElementById("admTargetId").value);
+          const amount = Number(document.getElementById("admAmount").value) * sign;
+          const res = await fetch(`${WORKER_API_URL}/api/admin`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ adminId, action, targetId, amount })
+          });
+          const data = await res.json();
+          const out = document.getElementById("admResult");
+          if (!data.ok) {
+            out.textContent = `Ошибка: ${data.error}`;
+            return;
+          }
+          out.innerHTML = `ID <b>${data.targetId}</b>: баланс <b>${data.user.balance}$</b>, заказов <b>${data.user.orders}</b>, куплено <b>${data.user.bought}</b>`;
+          if (targetId === Number(adminId)) {
+            state.balance = data.user.balance;
+            saveState();
+            renderProfileAndPurchases();
+          }
+        };
+
+        document.getElementById("admSetBal").addEventListener("click", () => callAdm("set"));
+        document.getElementById("admAddBal").addEventListener("click", () => callAdm("add", 1));
+        document.getElementById("admSubBal").addEventListener("click", () => callAdm("add", -1));
+        document.getElementById("admCheckUser").addEventListener("click", () => callAdm("get"));
+      }
+    );
+  });
+
   // Init
   initUser();
+  syncUserFromServer();
   renderTicker();
   updateCalculator();
   renderProfileAndPurchases();
