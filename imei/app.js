@@ -7,6 +7,7 @@
     tg.setBackgroundColor?.("#08090c");
   }
 
+  const WORKER_API_URL = "https://imeis.easyhubapi.workers.dev";
   const STORAGE_KEY = "seller_imei_shop_state_v3";
   const defaultState = {
     balance: 0,
@@ -246,26 +247,92 @@
     });
   }
 
-  function handleCryptoSelect(asset, usdAmount) {
-    const payload = {
-      action: "create_invoice",
-      mode: checkoutContext.mode,
-      asset,
-      amount: usdAmount,
-      qty: checkoutContext.qty,
-      bonus: checkoutContext.bonus,
-      promo: checkoutContext.promo || ""
-    };
+  async function handleCryptoSelect(asset, usdAmount) {
+    const userId = tg?.initDataUnsafe?.user?.id || 0;
+    showToast(`Создаём счёт ${asset}...`);
 
-    if (tg?.sendData) {
-      tg.sendData(JSON.stringify(payload));
-      showToast(`Счёт ${asset} (${usdAmount}$) отправлен в бот`);
-    } else {
+    try {
+      const res = await fetch(`${WORKER_API_URL}/api/create-invoice`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId,
+          mode: checkoutContext.mode,
+          asset,
+          amount: usdAmount,
+          qty: checkoutContext.qty,
+          promo: checkoutContext.promo || ""
+        })
+      });
+      const data = await res.json();
+      if (!data.ok || !data.pay_url) {
+        throw new Error(data.error || "Ошибка создания счёта");
+      }
+
       openModal(
-        `Оплата через CryptoBot (${asset})`,
-        `<p>Сумма: <strong>${usdAmount}$</strong> (${asset})</p>
-         <p>Откройте Mini App внутри Telegram-бота, чтобы получить прямую ссылку на оплату CryptoBot.</p>`
+        `Оплата ${data.amount}$ (${asset})`,
+        `
+          <p>Счёт <strong>#${data.invoice_id}</strong> создан.</p>
+          <button class="modal-btn" id="btnOpenCryptoBot">💳 Перейти в CryptoBot</button>
+          <button class="modal-btn" id="btnCheckCryptoPay" style="background:#1c1e26;color:#fff;border:1px solid rgba(255,255,255,0.14);">🔄 Проверить оплату</button>
+        `,
+        () => {
+          document.getElementById("btnOpenCryptoBot").addEventListener("click", () => {
+            if (tg?.openTelegramLink) {
+              tg.openTelegramLink(data.pay_url);
+            } else {
+              window.open(data.pay_url, "_blank");
+            }
+          });
+
+          document.getElementById("btnCheckCryptoPay").addEventListener("click", async () => {
+            showToast("Проверяем оплату...");
+            const chk = await fetch(`${WORKER_API_URL}/api/check-invoice`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ invoice_id: data.invoice_id, userId })
+            });
+            const chkData = await chk.json();
+            if (!chkData.paid) {
+              showToast("Оплата ещё не поступила");
+              return;
+            }
+            if (!chkData.already_processed) {
+              if (chkData.mode === "topup") {
+                state.balance = Number((state.balance + chkData.amount).toFixed(2));
+                showToast(`Баланс пополнен на ${chkData.amount}$!`);
+              } else {
+                const count = (chkData.qty || 0) + (chkData.bonus || 0);
+                state.ordersCount += 1;
+                state.boughtCount += count;
+                state.totalSpent = Number((state.totalSpent + chkData.amount).toFixed(2));
+                state.purchases.unshift({
+                  id: data.invoice_id,
+                  qty: chkData.qty,
+                  bonus: chkData.bonus,
+                  unitPrice: getTier(chkData.qty).price,
+                  total: chkData.amount,
+                  date: new Date().toLocaleString("ru-RU"),
+                  imeis: chkData.imeis || []
+                });
+                switchTab("purchases");
+                showToast(`Оплачено! Выдано ${count} IMEI`);
+              }
+              saveState();
+              renderProfileAndPurchases();
+            }
+            closeModal();
+          });
+        }
       );
+
+      if (tg?.openTelegramLink) {
+        tg.openTelegramLink(data.pay_url);
+      } else {
+        window.open(data.pay_url, "_blank");
+      }
+    } catch (err) {
+      showToast(err.message || "Ошибка подключения к боту");
     }
   }
 
@@ -456,21 +523,35 @@
   });
 
   document.getElementById("btnReviews").addEventListener("click", () => {
-    openModal("Reviews — Отзывы", `<p>Канал с отзывами клиентов: <strong>@selIerimeibot</strong></p><p>Средняя оценка: ★★★★★ (5.0 / 5.0)</p>`);
+    openModal(
+      "Reviews — Отзывы",
+      `<p>Канал с отзывами клиентов: <strong>@SHOPIMEI_REPUTATION</strong></p>
+       <p>Средняя оценка: ★★★★★ (5.0 / 5.0)</p>
+       <button class="modal-btn" id="openReviewsChannel">Открыть отзывы</button>`,
+      () => {
+        document.getElementById("openReviewsChannel").addEventListener("click", () => {
+          if (tg?.openTelegramLink) {
+            tg.openTelegramLink("https://t.me/SHOPIMEI_REPUTATION");
+          } else {
+            window.open("https://t.me/SHOPIMEI_REPUTATION", "_blank");
+          }
+        });
+      }
+    );
   });
 
   document.getElementById("btnSupport").addEventListener("click", () => {
     openModal(
       "Support — Поддержка",
       `<p>График работы: <strong>9:00–22:00 МСК</strong></p>
-       <p>Нажмите кнопку ниже, чтобы отправить обращение оператору в Telegram:</p>
+       <p>Оператор: <strong>@renat785</strong></p>
        <button class="modal-btn" id="openSupportChat">Написать в поддержку</button>`,
       () => {
         document.getElementById("openSupportChat").addEventListener("click", () => {
           if (tg?.openTelegramLink) {
-            tg.openTelegramLink("https://t.me/selIerimeibot?start=support");
+            tg.openTelegramLink("https://t.me/renat785");
           } else {
-            window.open("https://t.me/selIerimeibot?start=support", "_blank");
+            window.open("https://t.me/renat785", "_blank");
           }
         });
       }
